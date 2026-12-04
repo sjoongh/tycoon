@@ -119,7 +119,8 @@ async function maybeLoadCloud() {
 }
 
 export async function saveCloud() {
-  if (!_ready || !_gs) return;
+  // 가져오기·초기화 직후 재시작 중에는 화면에 남은 예전 진행을 올리지 않는다
+  if (!_ready || !_gs || _gs._suspendPersist) return;
   try {
     const { db, fs } = await fb();
     await fs.setDoc(fs.doc(db, "saves", _uid), {

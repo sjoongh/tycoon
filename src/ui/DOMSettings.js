@@ -5,6 +5,7 @@ import { mirrorNativeSave, clearNativeSave } from "../state/persistence.js";
 import { a11yPrefs, setA11yPref } from "./a11y.js";
 import { devicePrefs, setDevicePref } from "./devicePrefs.js";
 import { loadPrefs } from "../audio/audioPrefs.js";
+import { clock } from "../state/clock.js";
 import { Capacitor } from "@capacitor/core";
 import { cloudUid } from "../cloud.js";
 import {
@@ -13,6 +14,7 @@ import {
 } from "./support.js";
 
 const SAVE_KEY = "trust-office-phaser-v2";
+const INQ_DRAFT_KEY = "gp-inquiry-draft"; // 메일 앱으로 넘어간 사이 앱이 다시 켜져도 작성 중 문의를 잃지 않게
 const PRIVACY_URL = "https://gaepyo-tycoon.web.app/privacy.html";
 
 const esc = (t) => String(t).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
@@ -28,6 +30,17 @@ async function copyText(txt) {
   const ok = document.execCommand("copy");
   ta.remove();
   if (!ok) throw new Error("copy failed");
+}
+
+// 세이브 가져오기 검증 — 이 게임 세이브 모양(stage 객체 + 숫자 구역)이 아니면 null
+export function parseImportedSave(txt) {
+  try {
+    const parsed = JSON.parse(String(txt || "").trim());
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return null;
+    const area = Number(parsed.stage?.area);
+    if (!parsed.stage || typeof parsed.stage !== "object" || !Number.isFinite(area) || area < 1) return null;
+    return parsed;
+  } catch { return null; }
 }
 
 function platformLabel() {
@@ -53,6 +66,10 @@ export class DOMSettings {
     this._page = "main"; // main | support(고객센터)
     this._supportTab = "faq"; // faq | inquiry
     this._inq = { type: "bug", text: "" };
+    try {
+      const d = JSON.parse(localStorage.getItem(INQ_DRAFT_KEY) || "null");
+      if (d && typeof d.text === "string") this._inq = { type: inquiryType(d.type).id, text: d.text.slice(0, INQUIRY_MAX) };
+    } catch {}
     this.root = document.createElement("div");
     this.root.className = "gp-map-ov gp-settings-ov";
     this.root.hidden = true;
@@ -71,7 +88,7 @@ export class DOMSettings {
     this.root.hidden = false;
   }
 
-  close() { this.root.hidden = true; this._resetArmed = false; this._page = "main"; this._supportTab = "faq"; }
+  close() { this.root.hidden = true; this._resetArmed = false; this._importArmed = null; this._page = "main"; this._supportTab = "faq"; }
 
   _render() {
     if (this._page === "support") { this._renderSupport(); return; }
@@ -111,7 +128,7 @@ export class DOMSettings {
         ${toggle("reducemotion", "움직임 줄이기", a11y.reduceMotion)}
         <div class="gp-map__era">데이터</div>
         <div class="gp-set__row"><span>세이브 내보내기</span><button class="gp-btn gp-btn--sm" data-set="export">복사</button></div>
-        <div class="gp-set__row"><span>세이브 가져오기</span><button class="gp-btn gp-btn--sm" data-set="import">붙여넣기</button></div>
+        <div class="gp-set__row"><span>세이브 가져오기</span><button class="gp-btn gp-btn--sm${this._importArmed ? " gp-set__danger" : ""}" data-set="import">${this._importArmed ? `${this._importArmed.area}구역 세이브로 덮어쓰기` : "붙여넣기"}</button></div>
         <div class="gp-set__row"><span>처음부터 다시 시작</span><button class="gp-btn gp-btn--sm gp-set__danger" data-set="reset">${this._resetArmed ? "정말 삭제!" : "초기화"}</button></div>
         <div class="gp-map__era">정보</div>
         <div class="gp-set__row"><span>고객센터 · 문의</span><button class="gp-btn gp-btn--sm" data-set="support">열기</button></div>
@@ -125,7 +142,7 @@ export class DOMSettings {
 
   async _onClick(e) {
     if (e.target === this.root || e.target.closest(".gp-map__x")) { this.close(); return; }
-    if (e.target.closest("[data-back]")) { this._page = "main"; this._render(); this.root.querySelector('[data-set="support"]')?.focus(); return; }
+    if (e.target.closest("[data-back]")) { this._page = "main"; this._resetArmed = false; this._importArmed = null; this._render(); this.root.querySelector('[data-set="support"]')?.focus(); return; }
     const tab = e.target.closest("[data-sup-tab]");
     if (tab) { this._supportTab = tab.dataset.supTab; this._render(); this.root.querySelector(`[data-sup-tab="${this._supportTab}"]`)?.focus(); return; }
     const inq = e.target.closest("[data-inq], [data-inq-type]");
@@ -133,6 +150,7 @@ export class DOMSettings {
     const btn = e.target.closest("[data-set]");
     if (!btn) return;
     const act = btn.dataset.set;
+    if (act !== "import" && this._importArmed) this._importArmed = null; // 다른 동작을 하면 가져오기 확인은 풀린다
     if (act === "bgm" || act === "sfx" || act === "vibrate") {
       this._audio = { ...this._audio, [act]: !this._audio[act] };
       document.dispatchEvent(new CustomEvent("gp:audio-set", { detail: { [act]: this._audio[act] } }));
@@ -157,6 +175,8 @@ export class DOMSettings {
       this._render();
     } else if (act === "support") {
       this._page = "support";
+      this._resetArmed = false; // 초기화·가져오기 2단 확인은 화면을 떠나면 풀린다
+      this._importArmed = null;
       this._render();
       this.root.querySelector(".gp-map__list")?.scrollTo?.(0, 0);
     } else if (act === "export") {
@@ -166,18 +186,31 @@ export class DOMSettings {
         btn.textContent = "복사됨!";
       } catch { btn.textContent = "실패"; }
     } else if (act === "import") {
-      try {
-        let txt = "";
-        if (navigator.clipboard?.readText) txt = await navigator.clipboard.readText();
-        if (!txt) txt = window.prompt("세이브 데이터를 붙여넣으세요") || ""; // WebView 폴백
-        const parsed = JSON.parse(txt); // 유효성 검사
-        if (!parsed || typeof parsed !== "object" || !parsed.stage) throw new Error("bad save");
-        this.gameState._suspendPersist = true; // pagehide 저장이 덮어쓰지 않게
-        localStorage.setItem(SAVE_KEY, txt);
+      if (this._importArmed) {
+        // 2단계: 확인한 세이브로 덮어쓴다
+        const { parsed } = this._importArmed;
+        this._importArmed = null;
+        // 가져온 세이브를 '지금 저장한 것'으로 찍는다. 이 기기에서 먼저 켠 새 게임이 클라우드에 더 늦은 시각으로
+        // 올라가 있어도, 재시작 때 최신 저장 우선 규칙이 가져온 진행을 되돌리지 않게 한다.
+        parsed.lastSavedAt = clock.now();
+        const txt = JSON.stringify(parsed);
+        try { localStorage.setItem(SAVE_KEY, txt); } catch { btn.textContent = "저장 실패"; return; }
+        // 저장에 성공한 뒤에만 멈춘다 — 실패하면 지금 진행이 계속 저장돼야 한다
+        this.gameState._suspendPersist = true; // pagehide 저장·클라우드 업로드가 가져온 세이브를 덮지 않게
         mirrorNativeSave(txt); // 네이티브 미러가 예전 세이브를 되살리지 않게 함께 갱신
         btn.textContent = "적용됨! 재시작…";
         setTimeout(() => location.reload(), 600);
-      } catch { btn.textContent = "잘못된 데이터"; }
+        return;
+      }
+      // 1단계: 읽고 검사한 뒤 무엇으로 바뀌는지 보여 준다
+      let txt = "";
+      try { if (navigator.clipboard?.readText) txt = await navigator.clipboard.readText(); } catch {} // 권한 거부 → 입력창
+      if (!String(txt).trim()) txt = window.prompt("세이브 데이터를 붙여넣으세요") || ""; // WebView·권한 거부 폴백
+      if (!String(txt).trim()) { btn.textContent = "취소됨"; return; }
+      const parsed = parseImportedSave(txt);
+      if (!parsed) { btn.textContent = "세이브가 아니에요"; return; }
+      this._importArmed = { parsed, area: Math.floor(Number(parsed.stage.area)) };
+      this._render();
     } else if (act === "reset") {
       if (!this._resetArmed) {
         // 2단 확인 — 한 번 더 눌러야 실제 삭제
@@ -250,10 +283,18 @@ export class DOMSettings {
     });
   }
 
+  _saveDraft() {
+    try {
+      if (this._inq.text.trim()) localStorage.setItem(INQ_DRAFT_KEY, JSON.stringify(this._inq));
+      else localStorage.removeItem(INQ_DRAFT_KEY);
+    } catch {}
+  }
+
   _onInqInput(e) {
     const ta = e.target.closest?.(".gp-inq__text");
     if (!ta) return;
     this._inq.text = ta.value;
+    this._saveDraft();
     const c = this.root.querySelector(".gp-inq__count");
     if (c) c.textContent = `${ta.value.length}/${INQUIRY_MAX}`;
     const err = this.root.querySelector(".gp-inq__err");
@@ -264,6 +305,7 @@ export class DOMSettings {
     if (el.dataset.inqType) {
       // 다시 그리지 않고 선택·안내만 바꾼다(입력 중인 내용·키보드 유지)
       this._inq.type = el.dataset.inqType;
+      this._saveDraft();
       this.root.querySelectorAll("[data-inq-type]").forEach((b) => b.setAttribute("aria-checked", String(b === el)));
       const ta = this.root.querySelector(".gp-inq__text");
       if (ta) ta.placeholder = inquiryType(this._inq.type).hint;
@@ -274,6 +316,7 @@ export class DOMSettings {
     const ta = this.root.querySelector(".gp-inq__text");
     const bad = validateInquiry(this._inq.text);
     if (bad) {
+      if (status) status.textContent = "";
       const err = this.root.querySelector(".gp-inq__err");
       if (err) err.textContent = bad;
       ta?.setAttribute("aria-invalid", "true");
@@ -293,7 +336,7 @@ export class DOMSettings {
         await copyText(inquiryPlainText(draft));
         if (status) status.textContent = "복사했어요. 위 주소로 메일을 보내 주세요.";
       } catch {
-        if (status) status.textContent = `복사하지 못했어요. ${SUPPORT_EMAIL}로 직접 보내 주세요.`;
+        if (status) status.textContent = `복사하지 못했어요. ${SUPPORT_EMAIL} 주소로 직접 보내 주세요.`;
       }
     }
   }

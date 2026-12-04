@@ -42,6 +42,13 @@ const row = page.locator('[data-set="support"]');
 await row.scrollIntoViewIfNeeded();
 check(await row.isVisible(), "설정 정보 칸에 고객센터 · 문의 버튼");
 await page.screenshot({ path: `${out}/1-settings.png` });
+// 초기화 1회 → 고객센터 → 뒤로: 2단 확인이 풀린다
+await page.locator('[data-set="reset"]').click();
+check((await page.locator('[data-set="reset"]').textContent()) === "정말 삭제!", "초기화 1회 → 정말 삭제!");
+await page.locator('[data-set="support"]').click();
+await page.locator("[data-back]").click();
+check((await page.locator('[data-set="reset"]').textContent()) === "초기화", "고객센터를 다녀오면 초기화 확인이 풀림");
+check(await page.locator('[data-set="reset"]').evaluate((b) => getComputedStyle(b).backgroundImage.includes("255, 141, 156") || getComputedStyle(b).backgroundImage.includes("228, 69, 90")), "초기화 버튼은 위험 색(빨강)");
 await row.click();
 await page.waitForTimeout(250);
 check(await page.locator(".gp-support").isVisible(), "고객센터 화면 열림");
@@ -84,7 +91,7 @@ check(!!href && href.startsWith("mailto:briefingkorea@gmail.com?subject="), "메
 if (href) {
   const q = new URLSearchParams(href.split("?")[1]);
   check(q.get("subject") === "[개표국 문의] 저장·진행", `제목 ${q.get("subject")}`);
-  check(q.get("body").startsWith("사건 버튼을 눌렀는데 반응이 없어요\n\n---\n함께 보내는 정보\n버전: v"), "본문 = 내용 + 함께 보내는 정보");
+  check(q.get("body").startsWith("사건 버튼을 눌렀는데 반응이 없어요\r\n\r\n---\r\n함께 보내는 정보\r\n버전: v"), "본문 = 내용 + 함께 보내는 정보(CRLF)");
 }
 check((await page.locator(".gp-inq__status").textContent()).includes("내용 복사"), "메일 앱이 안 열릴 때 안내");
 
@@ -109,6 +116,19 @@ await page.locator(".gp-settings-ov .gp-map__x").click();
 check(await page.locator(".gp-settings-ov").evaluate((el) => el.hidden), "X → 설정 닫힘");
 await page.evaluate(() => document.dispatchEvent(new CustomEvent("gp:open-settings")));
 check(!(await page.locator(".gp-support").count()), "다시 열면 설정 첫 화면");
+// 새로고침해도 작성 중 문의가 남는다(메일 앱으로 넘어간 사이 앱이 다시 켜지는 경우)
+await page.reload({ waitUntil: "domcontentloaded" });
+await page.waitForFunction(() => window.__game?.registry.get("gameState"));
+await page.waitForTimeout(800);
+await page.evaluate(() => document.dispatchEvent(new CustomEvent("gp:open-settings")));
+await page.locator('[data-set="support"]').click();
+await page.locator('.gp-rank__tab[data-sup-tab="inquiry"]').click();
+check((await page.locator(".gp-inq__text").inputValue()).startsWith("사건 버튼") && (await page.locator('[data-inq-type="save"]').getAttribute("aria-checked")) === "true", "새로고침 뒤에도 작성 중 내용·유형 유지");
+// 오류가 나면 이전 상태 문구는 지운다
+await page.locator('[data-inq="copy"]').click();
+await page.locator(".gp-inq__text").fill("");
+await page.locator('[data-inq="copy"]').click();
+check((await page.locator(".gp-inq__status").textContent()) === "", "검증 오류 때 이전 성공 문구를 지움");
 
 check(errors.length === 0, `페이지 오류 없음 ${errors.join(" | ")}`);
 await browser.close();

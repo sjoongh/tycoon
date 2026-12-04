@@ -36,7 +36,9 @@ describe("고객센터 문의", () => {
     expect(url.startsWith(`mailto:${SUPPORT_EMAIL}?subject=`)).toBe(true);
     const q = new URLSearchParams(url.split("?")[1]);
     expect(q.get("subject")).toBe(m.subject);
-    expect(q.get("body")).toBe(m.body);
+    expect(q.get("body")).toBe(m.body.replace(/\n/g, "\r\n"));
+    expect(url).toContain("%0D%0A");
+    expect(url).not.toMatch(/[^D]%0A/);
   });
 
   it("복사용 내용에 받는 곳·제목·본문이 모두 들어간다", () => {

@@ -104,8 +104,10 @@ export function buildInquiry({ type, text, version, platform, area, bestArea, ru
   return { subject, body, info };
 }
 
+// 본문 줄바꿈은 RFC 6068 권장대로 CRLF(%0D%0A)
 export function mailtoUrl({ subject, body }, to = SUPPORT_EMAIL) {
-  return `mailto:${to}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
+  const crlf = String(body).replace(/\r?\n/g, "\r\n");
+  return `mailto:${to}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(crlf)}`;
 }
 
 // 메일 앱이 없을 때 붙여넣어 보낼 전체 내용

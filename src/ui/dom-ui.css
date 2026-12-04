@@ -1091,3 +1091,5 @@ html.gp-bigtext .gp-faq p, html.gp-bigtext .gp-inq__attach { font-size: 14px; }
 .gp-support .gp-rank__tab { min-height: 48px; font-size: 14px; }
 .gp-support .gp-rank__tab:focus-visible { outline: 3px solid var(--gem); outline-offset: 2px; }
 .gp-faq__ask { align-self: center; min-width: 160px; margin-top: 4px; }
+/* 위험 동작(초기화·가져오기 덮어쓰기) 버튼: 이후의 .gp-btn 그라데이션 규칙에 덮이지 않게 */
+.gp-set__row .gp-btn.gp-set__danger { background: linear-gradient(180deg, #ff8d9c, #e4455a); color: #fff; text-shadow: none; box-shadow: var(--px-out), 0 4px 0 #8a1f30, 0 8px 14px rgba(0,0,0,0.3); }
