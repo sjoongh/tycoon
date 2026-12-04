@@ -5,9 +5,36 @@ import { mirrorNativeSave, clearNativeSave } from "../state/persistence.js";
 import { a11yPrefs, setA11yPref } from "./a11y.js";
 import { devicePrefs, setDevicePref } from "./devicePrefs.js";
 import { loadPrefs } from "../audio/audioPrefs.js";
+import { Capacitor } from "@capacitor/core";
+import { cloudUid } from "../cloud.js";
+import {
+  FAQ, INQUIRY_MAX, INQUIRY_TYPES, SUPPORT_EMAIL, DEVELOPER_NAME,
+  buildInquiry, deviceSummary, inquiryPlainText, inquiryType, mailtoUrl, validateInquiry,
+} from "./support.js";
 
 const SAVE_KEY = "trust-office-phaser-v2";
 const PRIVACY_URL = "https://gaepyo-tycoon.web.app/privacy.html";
+
+const esc = (t) => String(t).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+
+// 클립보드 복사 — Android WebView는 Async Clipboard가 없을 수 있어 textarea 폴백
+async function copyText(txt) {
+  if (navigator.clipboard?.writeText) {
+    try { await navigator.clipboard.writeText(txt); return; } catch {}
+  }
+  const ta = document.createElement("textarea");
+  ta.value = txt; ta.setAttribute("readonly", ""); ta.style.cssText = "position:fixed;opacity:0";
+  document.body.appendChild(ta); ta.select();
+  const ok = document.execCommand("copy");
+  ta.remove();
+  if (!ok) throw new Error("copy failed");
+}
+
+function platformLabel() {
+  try { if (Capacitor.isNativePlatform?.()) return "Android 앱"; } catch {}
+  try { if (window.matchMedia?.("(display-mode: standalone)").matches) return "웹 앱(설치)"; } catch {}
+  return "웹";
+}
 
 const toggle = (act, label, on) =>
   `<div class="gp-set__row"><span>${label}</span><button class="gp-btn gp-btn--sm" data-set="${act}" aria-pressed="${on}">${on ? "켜짐" : "꺼짐"}</button></div>`;
@@ -23,11 +50,14 @@ export class DOMSettings {
     this._onAudio = (e) => { this._audio = e.detail; };
     document.addEventListener("gp:audio-changed", this._onAudio);
 
+    this._page = "main"; // main | support(고객센터)
+    this._supportTab = "faq"; // faq | inquiry
+    this._inq = { type: "bug", text: "" };
     this.root = document.createElement("div");
     this.root.className = "gp-map-ov gp-settings-ov";
     this.root.hidden = true;
     this.root.addEventListener("click", (e) => this._onClick(e));
-    this.root.addEventListener("input", (e) => this._onVol(e, "input"));
+    this.root.addEventListener("input", (e) => { this._onVol(e, "input"); this._onInqInput(e); });
     this.root.addEventListener("change", (e) => this._onVol(e, "change"));
     this._open = () => this.open();
     document.addEventListener("gp:open-settings", this._open);
@@ -35,14 +65,20 @@ export class DOMSettings {
 
   mount(parent) { parent.appendChild(this.root); }
 
-  open() {
+  open(page = "main") {
+    this._page = page;
     this._render();
     this.root.hidden = false;
   }
 
-  close() { this.root.hidden = true; this._resetArmed = false; }
+  close() { this.root.hidden = true; this._resetArmed = false; this._page = "main"; this._supportTab = "faq"; }
 
   _render() {
+    if (this._page === "support") { this._renderSupport(); return; }
+    this._renderMain();
+  }
+
+  _renderMain() {
     const n = this.notifications;
     const bellLabel = `<span>${iconHtml("ui-bell", { size: 32 })}알림</span>`;
     const bellRow = n && n.supported && n.supported() && n.granted()
@@ -78,6 +114,7 @@ export class DOMSettings {
         <div class="gp-set__row"><span>세이브 가져오기</span><button class="gp-btn gp-btn--sm" data-set="import">붙여넣기</button></div>
         <div class="gp-set__row"><span>처음부터 다시 시작</span><button class="gp-btn gp-btn--sm gp-set__danger" data-set="reset">${this._resetArmed ? "정말 삭제!" : "초기화"}</button></div>
         <div class="gp-map__era">정보</div>
+        <div class="gp-set__row"><span>고객센터 · 문의</span><button class="gp-btn gp-btn--sm" data-set="support">열기</button></div>
         <div class="gp-set__row"><span>버전</span><b>v${pkg.version}</b></div>
         <div class="gp-set__row"><span>개인정보처리방침</span><button class="gp-btn gp-btn--sm" data-set="privacy">보기</button></div>
         <div class="gp-set__note">폰트: Jua·Do Hyeon(우아한형제들), Galmuri(quiple) — SIL OFL · 아트 출처: /art/CREDITS.md · 엔진: Phaser 3</div>
@@ -88,6 +125,11 @@ export class DOMSettings {
 
   async _onClick(e) {
     if (e.target === this.root || e.target.closest(".gp-map__x")) { this.close(); return; }
+    if (e.target.closest("[data-back]")) { this._page = "main"; this._render(); this.root.querySelector('[data-set="support"]')?.focus(); return; }
+    const tab = e.target.closest("[data-sup-tab]");
+    if (tab) { this._supportTab = tab.dataset.supTab; this._render(); this.root.querySelector(`[data-sup-tab="${this._supportTab}"]`)?.focus(); return; }
+    const inq = e.target.closest("[data-inq], [data-inq-type]");
+    if (inq) { this._onInqClick(inq); return; }
     const btn = e.target.closest("[data-set]");
     if (!btn) return;
     const act = btn.dataset.set;
@@ -113,19 +155,14 @@ export class DOMSettings {
     } else if (act === "reducemotion") {
       setA11yPref("reduceMotion", !a11yPrefs().reduceMotion);
       this._render();
+    } else if (act === "support") {
+      this._page = "support";
+      this._render();
+      this.root.querySelector(".gp-map__list")?.scrollTo?.(0, 0);
     } else if (act === "export") {
       try {
         this.gameState.save(false);
-        const txt = localStorage.getItem(SAVE_KEY) || "";
-        if (navigator.clipboard?.writeText) {
-          await navigator.clipboard.writeText(txt);
-        } else {
-          // Android WebView 폴백 — Async Clipboard 미지원
-          const ta = document.createElement("textarea");
-          ta.value = txt; ta.style.cssText = "position:fixed;opacity:0";
-          document.body.appendChild(ta); ta.select();
-          document.execCommand("copy"); ta.remove();
-        }
+        await copyText(localStorage.getItem(SAVE_KEY) || "");
         btn.textContent = "복사됨!";
       } catch { btn.textContent = "실패"; }
     } else if (act === "import") {
@@ -154,6 +191,110 @@ export class DOMSettings {
       }
     } else if (act === "privacy") {
       window.open(PRIVACY_URL, "_blank", "noopener");
+    } else if (act === "delete") {
+      window.open(`${PRIVACY_URL}#delete`, "_blank", "noopener");
+    }
+  }
+
+  // ── 고객센터 ──
+  _renderSupport() {
+    const onFaq = this._supportTab !== "inquiry";
+    const tabBtn = (id, label) => `<button class="gp-rank__tab${this._supportTab === id || (id === "faq" && onFaq) ? " gp-rank__tab--on" : ""}" role="tab" aria-selected="${id === "faq" ? onFaq : !onFaq}" data-sup-tab="${id}">${label}</button>`;
+    this.root.innerHTML = `<div class="gp-map gp-settings gp-support">
+      <div class="gp-map__hd"><span><button class="gp-set__back" data-back aria-label="설정으로">‹</button>고객센터</span><button class="gp-map__x" aria-label="닫기">✕</button></div>
+      <div class="gp-rank__tabs" role="tablist">${tabBtn("faq", "자주 묻는 질문")}${tabBtn("inquiry", "문의하기")}</div>
+      <div class="gp-map__list gp-set__list" role="tabpanel">${onFaq ? this._faqHtml() : this._inquiryHtml()}</div>
+    </div>`;
+  }
+
+  _faqHtml() {
+    const faq = FAQ.map((f) => `<details class="gp-faq"><summary>${esc(f.q)}</summary><p>${esc(f.a)}</p></details>`).join("");
+    return `<div class="gp-faq__list">${faq}</div>
+      <button class="gp-btn gp-btn--sm gp-btn--gold gp-faq__ask" data-sup-tab="inquiry">문의하기</button>
+      <div class="gp-map__era">운영 정보</div>
+      <div class="gp-set__row"><span>개발자</span><b>${DEVELOPER_NAME}</b></div>
+      <div class="gp-set__row"><span>이메일</span><b class="gp-inq__addr">${SUPPORT_EMAIL}</b></div>
+      <div class="gp-set__row"><span>개인정보처리방침</span><button class="gp-btn gp-btn--sm" data-set="privacy">보기</button></div>
+      <div class="gp-set__row"><span>데이터 삭제 요청</span><button class="gp-btn gp-btn--sm" data-set="delete">방법 보기</button></div>`;
+  }
+
+  _inquiryHtml() {
+    const t = inquiryType(this._inq.type);
+    const types = INQUIRY_TYPES.map((it) => `<button class="gp-inq__type" role="radio" aria-checked="${it.id === t.id}" data-inq-type="${it.id}">${it.label}</button>`).join("");
+    const info = this._inquiryDraft().info.map((l) => `<li>${esc(l)}</li>`).join("");
+    return `<div class="gp-inq__types" role="radiogroup" aria-label="문의 유형">${types}</div>
+      <textarea class="gp-inq__text" maxlength="${INQUIRY_MAX}" rows="6" aria-label="문의 내용" placeholder="${esc(t.hint)}">${esc(this._inq.text)}</textarea>
+      <div class="gp-inq__meta"><span class="gp-inq__err" role="alert"></span><span class="gp-inq__count">${this._inq.text.length}/${INQUIRY_MAX}</span></div>
+      <div class="gp-inq__attach"><b>함께 보내는 정보</b><ul>${info}</ul></div>
+      <div class="gp-set__row"><span>받는 곳</span><b class="gp-inq__addr">${SUPPORT_EMAIL}</b></div>
+      <div class="gp-confirm-row gp-inq__send">
+        <button class="gp-btn gp-btn--sm" data-inq="copy">내용 복사</button>
+        <button class="gp-btn gp-btn--sm gp-btn--gold" data-inq="mail">메일로 보내기</button>
+      </div>
+      <div class="gp-inq__status" aria-live="polite"></div>`;
+  }
+
+  _inquiryDraft() {
+    const d = this.gameState?.data || {};
+    const vp = typeof window !== "undefined" ? `${window.innerWidth}×${window.innerHeight}` : "";
+    return buildInquiry({
+      type: this._inq.type,
+      text: this._inq.text,
+      version: pkg.version,
+      platform: platformLabel(),
+      area: d.stage?.area || 1,
+      bestArea: d.prestige?.bestArea || 1,
+      runs: d.prestige?.runs || 0,
+      code: cloudUid(),
+      device: deviceSummary(typeof navigator !== "undefined" ? navigator.userAgent : "", vp),
+    });
+  }
+
+  _onInqInput(e) {
+    const ta = e.target.closest?.(".gp-inq__text");
+    if (!ta) return;
+    this._inq.text = ta.value;
+    const c = this.root.querySelector(".gp-inq__count");
+    if (c) c.textContent = `${ta.value.length}/${INQUIRY_MAX}`;
+    const err = this.root.querySelector(".gp-inq__err");
+    if (err && err.textContent && !validateInquiry(ta.value)) { err.textContent = ""; ta.removeAttribute("aria-invalid"); }
+  }
+
+  async _onInqClick(el) {
+    if (el.dataset.inqType) {
+      // 다시 그리지 않고 선택·안내만 바꾼다(입력 중인 내용·키보드 유지)
+      this._inq.type = el.dataset.inqType;
+      this.root.querySelectorAll("[data-inq-type]").forEach((b) => b.setAttribute("aria-checked", String(b === el)));
+      const ta = this.root.querySelector(".gp-inq__text");
+      if (ta) ta.placeholder = inquiryType(this._inq.type).hint;
+      return;
+    }
+    const act = el.dataset.inq;
+    const status = this.root.querySelector(".gp-inq__status");
+    const ta = this.root.querySelector(".gp-inq__text");
+    const bad = validateInquiry(this._inq.text);
+    if (bad) {
+      const err = this.root.querySelector(".gp-inq__err");
+      if (err) err.textContent = bad;
+      ta?.setAttribute("aria-invalid", "true");
+      ta?.focus();
+      return;
+    }
+    const draft = this._inquiryDraft();
+    if (act === "mail") {
+      // <a> 클릭으로 연다 — 웹은 메일 앱, Android는 Capacitor가 mailto를 외부 앱 인텐트로 넘긴다
+      const a = document.createElement("a");
+      a.href = mailtoUrl(draft);
+      a.rel = "noopener";
+      document.body.appendChild(a); a.click(); a.remove();
+      if (status) status.textContent = "메일 앱이 열리지 않으면 '내용 복사' 후 위 주소로 보내 주세요.";
+    } else if (act === "copy") {
+      try {
+        await copyText(inquiryPlainText(draft));
+        if (status) status.textContent = "복사했어요. 위 주소로 메일을 보내 주세요.";
+      } catch {
+        if (status) status.textContent = `복사하지 못했어요. ${SUPPORT_EMAIL}로 직접 보내 주세요.`;
+      }
     }
   }
 

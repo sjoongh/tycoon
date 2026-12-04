@@ -26,7 +26,8 @@ export async function initNative() {
       // 지도·설정 오버레이는 숨긴 채(hidden) 항상 DOM에 있으므로 '보이는' 것만 대상으로 한다
       const ov = [...document.querySelectorAll(".gp-modal-ov, .gp-map-ov")].find((el) => !el.hidden && el.getClientRects().length > 0);
       if (ov) {
-        const x = ov.querySelector("[data-close], .gp-map__x, .gp-dexdt__x, [data-confirm]");
+        // 하위 화면(고객센터 등)은 닫지 않고 한 단계 뒤로
+        const x = ov.querySelector("[data-back]") || ov.querySelector("[data-close], .gp-map__x, .gp-dexdt__x, [data-confirm]");
         if (x) x.click(); else ov.remove();
         return;
       }

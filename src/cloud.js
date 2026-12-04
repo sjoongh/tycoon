@@ -78,6 +78,8 @@ export async function initCloud(gameState) {
 }
 
 export function cloudReady() { return _ready; }
+// 고객센터 문의 코드 — 클라우드 세이브·랭킹 문서 키(익명 ID). 연결 전이면 null
+export function cloudUid() { return _ready ? _uid : null; }
 
 // ── 서버 시계 보정 — serverTimestamp 왕복 1회로 로컬 시계 오프셋을 잡는다(실패해도 무시) ──
 async function calibrateClock() {

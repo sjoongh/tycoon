@@ -1055,3 +1055,39 @@ body { background-color: var(--bg-deep); background-image: repeating-linear-grad
 .gp-seal { gap: 1px; }
 .gp-seal__cost { font-family: var(--f-small); font-size: 10px; color: #a8ecf6; }
 .gp-seal__cost--medal { color: #ffd479; }
+
+/* ---------- 2026-12-04 고객센터(설정 하위 화면) ---------- */
+.gp-support .gp-map__hd > span { display: inline-flex; align-items: center; gap: 4px; }
+.gp-set__back { pointer-events: auto; width: 52px; height: 52px; margin: -8px 2px -8px -6px; padding: 0; border: 0; background: transparent; color: var(--gold-hi); font-family: var(--f-bold); font-size: 30px; line-height: 1; cursor: pointer; }
+.gp-set__back:focus-visible { outline: 3px solid var(--gem); outline-offset: -4px; border-radius: 50%; }
+.gp-faq__list { display: flex; flex-direction: column; gap: 6px; }
+.gp-faq { background: var(--panel-sunk); border: 2px solid var(--line); border-radius: var(--r-sm); }
+.gp-faq summary { list-style: none; display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 48px; padding: 6px 12px; font-family: var(--f-body); font-size: 13px; color: var(--ink); cursor: pointer; }
+.gp-faq summary::-webkit-details-marker { display: none; }
+.gp-faq summary::after { content: "+"; flex: 0 0 auto; font-family: var(--f-bold); font-size: 18px; color: var(--gold-hi); }
+.gp-faq[open] summary::after { content: "−"; }
+.gp-faq summary:focus-visible { outline: 3px solid var(--gem); outline-offset: -3px; }
+.gp-faq p { margin: 0; padding: 0 12px 10px; font-family: var(--f-small); font-size: var(--type-body-sm); line-height: 1.6; color: var(--ink-soft); }
+.gp-inq__types { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
+.gp-inq__type { pointer-events: auto; min-height: 48px; padding: 4px; border: 2px solid var(--line); border-radius: var(--r-sm); background: var(--panel-sunk); color: var(--ink-soft); font-family: var(--f-body); font-size: 13px; cursor: pointer; }
+.gp-inq__type[aria-checked="true"] { background: linear-gradient(180deg, #ffe28a 0%, #ffc53d 50%, #e39a16 100%); color: #5a2e00; box-shadow: var(--px-out-sm); }
+.gp-inq__type:focus-visible { outline: 3px solid var(--gem); outline-offset: 2px; }
+.gp-inq__text { width: 100%; box-sizing: border-box; min-height: 128px; resize: vertical; padding: 10px; background: var(--panel-sunk); color: var(--ink); border: 2px solid var(--line); border-radius: var(--r-sm); font-family: var(--f-body); font-size: 14px; line-height: 1.5; pointer-events: auto; user-select: text; -webkit-user-select: text; }
+.gp-inq__text::placeholder { color: var(--ink-soft); opacity: 0.8; }
+.gp-inq__text:focus { outline: 3px solid var(--gem); outline-offset: 0; }
+.gp-inq__text[aria-invalid="true"] { border-color: #ff6b7d; }
+.gp-inq__meta { display: flex; justify-content: space-between; gap: 8px; margin-top: -2px; font-family: var(--f-small); font-size: var(--type-label); color: var(--ink-soft); }
+.gp-inq__err { color: #ff8d9c; }
+.gp-inq__attach { padding: 8px 10px; background: var(--panel-sunk); border: 2px dashed #46527a; border-radius: var(--r-sm); font-family: var(--f-small); font-size: var(--type-label); color: var(--ink-soft); }
+.gp-inq__attach b { color: var(--ink); font-family: var(--f-body); font-size: 12px; }
+.gp-inq__attach ul { margin: 4px 0 0; padding-left: 16px; line-height: 1.6; word-break: break-all; }
+.gp-inq__addr { font-size: 13px !important; word-break: break-all; user-select: text; -webkit-user-select: text; }
+.gp-inq__send .gp-btn { min-height: 50px; }
+.gp-inq__status { min-height: 16px; font-family: var(--f-small); font-size: var(--type-body-sm); color: var(--gem); text-align: center; }
+.gp-inq__status:empty { display: none; }
+html.gp-bigtext .gp-faq summary, html.gp-bigtext .gp-inq__type { font-size: 15px; }
+html.gp-bigtext .gp-faq p, html.gp-bigtext .gp-inq__attach { font-size: 14px; }
+.gp-support .gp-rank__tabs { padding-bottom: 2px; }
+.gp-support .gp-rank__tab { min-height: 48px; font-size: 14px; }
+.gp-support .gp-rank__tab:focus-visible { outline: 3px solid var(--gem); outline-offset: 2px; }
+.gp-faq__ask { align-self: center; min-width: 160px; margin-top: 4px; }
